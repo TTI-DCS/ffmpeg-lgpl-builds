@@ -39,8 +39,8 @@
 
 param(
     [string]$VendorDir = (Join-Path $PSScriptRoot "..\vendor"),
-    [string]$DirName = "ffmpeg-windows-8.1-lgpl21",
-    [string]$FFmpegTag = "n8.1.2",
+    [string]$DirName = "ffmpeg-windows-9.1-lgpl21",
+    [string]$FFmpegTag = "n9.1",
     # 外部ライブラリ。どちらも avcodec へ静的リンクされ、対応ソースは同じ Release に
     # 添付する (LGPL の corresponding source に含まれるため)。
     #   snappy → HAP エンコーダ    (configure: hap_encoder_deps="libsnappy")

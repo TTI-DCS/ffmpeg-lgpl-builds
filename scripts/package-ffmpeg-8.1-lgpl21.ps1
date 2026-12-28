@@ -24,8 +24,8 @@
 
 param(
     [string]$VendorDir = (Join-Path $PSScriptRoot "..\vendor"),
-    [string]$DirName = "ffmpeg-windows-8.1-lgpl21",
-    [string]$FFmpegTag = "n8.1.2",
+    [string]$DirName = "ffmpeg-windows-9.1-lgpl21",
+    [string]$FFmpegTag = "n9.1",
     [string]$OutDir = (Join-Path $PSScriptRoot "..\dist\ffmpeg-lgpl-builds-handoff"),
     [string]$SourceTarball = "",
     [string]$BuildsRepo = "TTI-DCS/ffmpeg-lgpl-builds",
@@ -56,6 +56,8 @@ $BinaryZipName = "$DirName-$ReleaseTag-win64.zip"
 $SourceAssetName = "$FFmpegTag.tar.gz"
 $SnappyAssetName = "snappy-$SnappyVersion.tar.gz"
 $ZlibAssetName = "zlib-$ZlibVersion.tar.gz"
+# macOS 版は Mac で scripts/build-ffmpeg-macos.sh が作り、同じ Release へ添付する。
+$MacZipName = "ffmpeg-macos-$($FFmpegTag -replace '^n', '')-lgpl21-$ReleaseTag-arm64.zip"
 $SnappyTarUrl = "https://github.com/google/snappy/archive/refs/tags/$SnappyVersion.tar.gz"
 $ZlibTarUrl = "https://github.com/madler/zlib/archive/refs/tags/v$ZlibVersion.tar.gz"
 
@@ -265,11 +267,13 @@ function Resolve-SourceTarball {
         [string]$Preferred = ""
     )
     if ($Preferred -and (Test-Path $Preferred)) { return $Preferred }
-    foreach ($dir in @("C:\ffmpeg-build\src", $WorkRoot, "C:\ffmpeg-lgpl21-src")) {
+    # build-ffmpeg-8.1-lgpl.ps1 と同じ環境変数。C: 以外でビルドしたときはそこから取る。
+    $buildSrc = if ($env:WONDER_FFMPEG_BUILD_WORKROOT) { $env:WONDER_FFMPEG_BUILD_WORKROOT } else { "C:\ffmpeg-build\src" }
+    foreach ($dir in @($buildSrc, $WorkRoot, "C:\ffmpeg-lgpl21-src")) {
         $c = Join-Path $dir $FileName
         if (Test-Path $c) { return $c }
     }
-    $dest = Join-Path "C:\ffmpeg-build\src" $FileName
+    $dest = Join-Path $buildSrc $FileName
     Write-Host "Source tarball missing; downloading $Url ..."
     New-Item -ItemType Directory -Force -Path (Split-Path $dest -Parent) | Out-Null
     Invoke-WebRequest -Uri $Url -OutFile $dest
@@ -344,18 +348,18 @@ $scriptsOut = Join-Path $RepoRoot "scripts"
 $readme = @"
 # ffmpeg-lgpl-builds
 
-Public LGPL **v2.1+** Windows shared builds of FFmpeg, shared by
-**wonder_flow**, **loopeek** and **kinocore** (#321).
+Public LGPL **v2.1+** shared builds of FFmpeg for Windows (x64) and macOS (arm64),
+shared by **wonder_flow**, **loopeek** and **kinocore** (#321).
 
-All three link the same binary. That is the point: kinocore is compiled against
-whatever FFmpeg its consumer supplies, so two separately produced builds mean
+An app and the kinocore inside it link the same binary. That is the point: kinocore
+is compiled against whatever FFmpeg its consumer supplies, so two separately produced builds mean
 "works in kinocore, breaks in the app" is possible without anything recording
 which one a given test ran under.
 
 This repository hosts:
 
-- **Build scripts** (reproduce the MSVC shared build)
-- **GitHub Release assets**: prebuilt ``win64`` zip **and** the corresponding source
+- **Build scripts** (reproduce the shared builds)
+- **GitHub Release assets**: prebuilt ``win64`` and macOS ``arm64`` zips **and** the corresponding source
   for everything linked into it
 
 Binaries and corresponding source are published on the **same Release page** so LGPL's
@@ -369,7 +373,8 @@ FFmpeg itself is LGPL v2.1 or later for this build.
 - No ``--enable-version3`` (that would make the build LGPL **v3**)
 - No ``--enable-nonfree``
 
-Two external libraries are linked, both **statically into ``avcodec``**:
+Two external libraries are linked, both **statically into ``avcodec``**
+(on macOS only Snappy; zlib there is the system's own):
 
 | Library | Version | License |
 |---------|---------|---------|
@@ -382,7 +387,7 @@ DLL's corresponding source and is attached to the same Release.
 
 See ``LICENSE-NOTES.md`` and the ``LICENSE.txt`` inside each binary zip (FFmpeg ``COPYING.LGPLv2.1``).
 
-## Configure (recorded / reproducible form)
+## Configure, Windows (recorded / reproducible form)
 
 Actual builds use a real ``--prefix=...`` path on the builder machine.
 Published ``ORIGIN.txt`` / ``config.h`` record the **generic** form:
@@ -409,11 +414,25 @@ pwsh -NoProfile -File scripts/build-ffmpeg-8.1-lgpl.ps1
 pwsh -NoProfile -File scripts/package-ffmpeg-8.1-lgpl21.ps1
 ``````
 
+## Reproduce (macOS)
+
+On Apple silicon with the Xcode command line tools and CMake:
+
+``````bash
+./scripts/build-ffmpeg-macos.sh
+``````
+
+The configure line is recorded in ``ORIGIN.txt`` inside the zip.
+
+The Windows scripts keep ``8.1`` in their file names because other projects refer to
+them; the version they build is the default of ``-FFmpegTag``.
+
 ## Release assets (this tag: $ReleaseTag)
 
 | Asset | Contents |
 |-------|----------|
 | ``$BinaryZipName`` | ``bin/*.dll``, ``bin/ffmpeg.exe``, ``bin/ffprobe.exe``, ``lib/*.lib``, ``include/``, ``LICENSE.txt``, ``ORIGIN.txt``, scrubbed ``config.h`` |
+| ``$MacZipName`` | macOS 14.4+, arm64: ``lib/*.dylib``, ``bin/ffmpeg``, ``bin/ffprobe``, ``include/``, ``LICENSE.txt``, ``ORIGIN.txt`` |
 | ``$SourceAssetName`` | Upstream FFmpeg tag tarball (``$FFmpegTag``) |
 | ``$SnappyAssetName`` | Snappy $SnappyVersion source (statically linked into ``avcodec``) |
 | ``$ZlibAssetName`` | zlib $ZlibVersion source (statically linked into ``avcodec``) |
@@ -429,7 +448,11 @@ Release page: $ReleasePageUrl
 |---------|-----------------|--------------|
 | wonder_flow | ``scripts/setup-ffmpeg-8.1-lgpl21.ps1`` (Releases API) | DLLs + import libs |
 | loopeek | ``scripts/fetch-ffmpeg-dev-libs-windows.sh`` (Releases, SHA-256 pinned) | DLLs + import libs + the CLI |
+| loopeek (Qt) | ``scripts/fetch-ffmpeg.ps1`` (Releases, SHA-256 pinned) | DLLs + the CLI |
 | kinocore | whatever ``FFMPEG_DIR`` its consumer sets | DLLs + import libs |
+
+Each project pins its own release tag, so they may use different releases. Older
+releases stay published.
 
 loopeek spawns ``ffmpeg`` / ``ffprobe`` as processes for conversion, probing and proxy
 generation, which is why the CLI ships here rather than being fetched separately.
@@ -443,12 +466,12 @@ $licenseNotes = @"
 Each Release attaches:
 
 1. A Windows shared FFmpeg build (DLLs + MSVC import libs + headers + the ``ffmpeg`` /
-   ``ffprobe`` command-line tools)
+   ``ffprobe`` command-line tools), and a macOS arm64 one (dylibs + headers + the same tools)
 2. The corresponding FFmpeg source tarball for the same tag
 3. The corresponding Snappy source tarball
 4. The corresponding zlib source tarball
 
-All four are on the same public GitHub Release. That is intentional for LGPL.
+All of them are on the same public GitHub Release. That is intentional for LGPL.
 
 **Why three source tarballs.** Snappy and zlib are permissive and carry no source
 obligation of their own, but they are linked **statically into ``avcodec``**. They are
@@ -459,7 +482,7 @@ would not satisfy LGPL for the binary we publish.
 
 LGPL version 2.1 or later.
 
-The binary zip includes ``LICENSE.txt`` copied from FFmpeg ``COPYING.LGPLv2.1``.
+Each binary zip includes ``LICENSE.txt`` copied from FFmpeg ``COPYING.LGPLv2.1``.
 
 The ``ffmpeg`` and ``ffprobe`` programs are covered by the same licence in this build:
 ``--enable-gpl`` is absent, so they are LGPL v2.1+ rather than GPL, and the FFmpeg
@@ -470,20 +493,20 @@ tarball above is their corresponding source too.
 | Library | Version | License | Linked |
 |---------|---------|---------|--------|
 | Snappy | $SnappyVersion | BSD-3-Clause | statically into ``avcodec`` |
-| zlib | $ZlibVersion | Zlib | statically into ``avcodec`` |
+| zlib | $ZlibVersion | Zlib | Windows: statically into ``avcodec``. macOS: the system's own, not redistributed |
 
 Both licences are permissive and compatible with LGPL v2.1. Redistributing the
 binary requires keeping their copyright notices; consumers bundle those notices
 next to their own (loopeek ships ``COPYING.snappy`` and the zlib notice with the app).
 
-Nothing else is linked: the build passes ``--pkg-config=false`` so configure cannot
+Nothing else is linked: the Windows build passes ``--pkg-config=false`` so configure cannot
 autodetect a library from the MSYS2 environment that happens to be on PATH.
 
 ## What we do not claim
 
 - This repo does not re-license FFmpeg, Snappy or zlib.
 - Consumer application code remains under its own license; the FFmpeg linkage is
-  dynamic (DLL), so a compatible build can be substituted without rebuilding the
+  dynamic (DLL / dylib), so a compatible build can be substituted without rebuilding the
   application.
 
 ## Source offer
@@ -513,7 +536,8 @@ versions and their upstream URLs.
 ``scripts/build-ffmpeg-8.1-lgpl.ps1`` builds Snappy, zlib and FFmpeg, documents the
 MSVC in-tree requirements, and does not enable GPL / version3 / nonfree. It fails
 the build if any of those flags reappear, if the expected encoders are missing, or
-if the resulting DLL is not self-contained.
+if the resulting DLL is not self-contained. ``scripts/build-ffmpeg-macos.sh`` builds
+Snappy and FFmpeg for macOS.
 
 LGPL v2.1 section 6 asks for the scripts used to control compilation and
 installation of the library. That is this directory, in this public repository,
@@ -536,8 +560,9 @@ Release page URL: $ReleasePageUrl
 2. $sourceOut
 3. $snappyOut
 4. $zlibOut
+5. $MacZipName (from scripts/build-ffmpeg-macos.sh on a Mac)
 
-All four belong on the same Release. Snappy and zlib are linked statically into
+All of them belong on the same Release. Snappy and zlib are linked statically into
 ``avcodec``, so their source is part of that DLL's corresponding source under LGPL --
 attaching only the FFmpeg tarball is not enough.
 
