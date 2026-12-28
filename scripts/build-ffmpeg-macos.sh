@@ -4,14 +4,14 @@
 # One script, run from a checkout of this repository on Apple silicon (Xcode command
 # line tools, CMake, curl). The sources are the Release's own tarballs, checked
 # against their SHA-256. The configure line is the one loopeek and loopeek-qt build
-# and test with (LGPL, Snappy for HAP, VideoToolbox / AudioToolbox).
+# and test with (LGPL, Snappy for HAP, VideoToolbox / AudioToolbox), less their
+# --extra-version: `ffmpeg -version` says the bare version, as the Windows build does.
 #
 #   FFMPEG_TAG      FFmpeg tag               (default n9.1)
 #   FFMPEG_SHA256   SHA-256 of <tag>.tar.gz  (default: n9.1's)
 #   SNAPPY_VERSION  Snappy version           (default 1.2.2)
 #   SNAPPY_SHA256   SHA-256 of its tarball   (default: 1.2.2's)
 #   MACOS_MIN       minimum macOS            (default 14.4, Qt 6.12's minimum)
-#   EXTRA_VERSION   --extra-version          (default loopeek-dev-lgpl, as tested)
 #
 # Output: dist/ffmpeg-macos-<version>-lgpl21-<tag>-arm64.zip
 # Sources are cached in vendor/src (gitignored). zlib is the system's own and is
@@ -24,7 +24,6 @@ FFMPEG_SHA256="${FFMPEG_SHA256:-0ac7c9b9806b58eda00a528dcba316a2f33d291d94943890
 SNAPPY_VERSION="${SNAPPY_VERSION:-1.2.2}"
 SNAPPY_SHA256="${SNAPPY_SHA256:-90f74bc1fbf78a6c56b3c4a082a05103b3a56bb17bca1a27e052ea11723292dc}"
 MACOS_MIN="${MACOS_MIN:-14.4}"
-EXTRA_VERSION="${EXTRA_VERSION:-loopeek-dev-lgpl}"
 
 VERSION="${FFMPEG_TAG#n}"
 NAME="ffmpeg-macos-$VERSION-lgpl21"
@@ -110,7 +109,6 @@ CONFIGURE=(
     --enable-libsnappy
     --enable-videotoolbox
     --enable-audiotoolbox
-    --extra-version="$EXTRA_VERSION"
 )
 echo "==> Configuring FFmpeg $FFMPEG_TAG"
 mkdir "$STAGE/ffmpeg-build"
@@ -187,6 +185,8 @@ C="$CHECK/$NAME"
 FF="$C/bin/ffmpeg"
 "$FF" -hide_banner -version >/dev/null || die "bin/ffmpeg does not start from the zip"
 "$C/bin/ffprobe" -hide_banner -version >/dev/null || die "bin/ffprobe does not start from the zip"
+banner="$("$FF" -hide_banner -version | head -n 1)"
+[[ "$banner" == "ffmpeg version $VERSION "* ]] || die "version banner is not the bare $VERSION: $banner"
 config="$("$FF" -hide_banner -buildconf)"
 for flag in --enable-gpl --enable-version3 --enable-nonfree; do
     ! grep -qF -- "$flag" <<<"$config" || die "$flag in the configure line"
